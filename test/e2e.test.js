@@ -19,6 +19,9 @@ process.env.HOST_MIN_INTERVAL_MS = '150';
 process.env.HOST_MAX_QUEUE_WAIT_MS = '3000';
 process.env.HOST_BACKOFF_MS = '2000';
 process.env.ROBOTS_TIMEOUT_MS = '2000';
+// The stand-in publisher is on 127.0.0.1, which production refuses to fetch.
+// The refusal itself is covered in test/safeFetch.test.js.
+process.env.ALLOW_PRIVATE_ADDRESSES = '1';
 
 const fixturesServer = require('./fixtures-server');
 const sourceFetcherServer = require('../server');

@@ -2,7 +2,10 @@
 
 const robotsParser = require('robots-parser');
 const metrics = require('./metrics');
-const { fetchUpstream, drainSmallBody } = require('./keepAlive');
+const { drainSmallBody } = require('./keepAlive');
+// Looked up on the module at call time, not destructured, so the tests can
+// stub it (test/robots.test.js).
+const outbound = require('./safeFetch');
 const {
   USER_AGENT,
   ROBOTS_TIMEOUT_MS,
@@ -30,9 +33,9 @@ async function fetchRobotsTxt(origin) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ROBOTS_TIMEOUT_MS);
   try {
-    // Over the same kept-alive connection as the page itself, where there is
-    // one (src/keepAlive.js).
-    const resp = await fetchUpstream(robotsUrl, {
+    // On web.archive.org, over the same kept-alive connection as the page
+    // itself (src/safeFetch.js).
+    const resp = await outbound.safeFetch(robotsUrl, {
       signal: controller.signal,
       headers: { 'User-Agent': USER_AGENT },
     });
