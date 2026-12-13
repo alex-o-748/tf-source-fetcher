@@ -4,6 +4,7 @@ const { extractHtml } = require('./extractHtml');
 const { decodeHtml } = require('./charset');
 const { extractPdf, InvalidPageError } = require('./extractPdf');
 const { networkErrorCode } = require('./networkError');
+const { fetchUpstream, drainSmallBody } = require('./keepAlive');
 const {
   USER_AGENT,
   FETCH_TIMEOUT_MS,
@@ -89,7 +90,9 @@ async function fetchAndExtract(targetUrl, pageParam, { signal } = {}) {
 
   let response;
   try {
-    response = await fetch(targetUrl, {
+    // fetchUpstream: one kept-alive connection for web.archive.org, Node's
+    // fetch for everything else. See src/keepAlive.js.
+    response = await fetchUpstream(targetUrl, {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
@@ -111,13 +114,12 @@ async function fetchAndExtract(targetUrl, pageParam, { signal } = {}) {
   const pdf = isPdf(targetUrl, contentType);
 
   if (!response.ok) {
+    // Read to the end if small rather than cancelled: cancelling closes the
+    // connection, and a kept-alive one should survive a 404. Still under the
+    // fetch timeout, which is cleared only after.
+    await drainSmallBody(response);
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
-    try {
-      await response.body?.cancel();
-    } catch {
-      // ignore — we only needed the status
-    }
     return {
       ...emptyResultBase(response.status, fetchedAt),
       error: `Source returned HTTP ${response.status}`,

@@ -2,6 +2,7 @@
 
 const robotsParser = require('robots-parser');
 const metrics = require('./metrics');
+const { fetchUpstream, drainSmallBody } = require('./keepAlive');
 const {
   USER_AGENT,
   ROBOTS_TIMEOUT_MS,
@@ -29,11 +30,14 @@ async function fetchRobotsTxt(origin) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ROBOTS_TIMEOUT_MS);
   try {
-    const resp = await fetch(robotsUrl, {
+    // Over the same kept-alive connection as the page itself, where there is
+    // one (src/keepAlive.js).
+    const resp = await fetchUpstream(robotsUrl, {
       signal: controller.signal,
       headers: { 'User-Agent': USER_AGENT },
     });
     if (!resp.ok) {
+      await drainSmallBody(resp);
       // No robots.txt (404) or the host errored on it — default-allow, same
       // as every well-behaved crawler does for a missing robots.txt.
       metrics.recordRobotsFetch(0);

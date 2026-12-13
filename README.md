@@ -558,6 +558,14 @@ stakes on being a good citizen:
   us to slow down.
 - Rate-limit responses are surfaced to the caller as a real 429 rather than
   retried silently.
+- One kept-open connection to web.archive.org (`src/keepAlive.js`). It limits
+  *new* connections per address, about 20 in 40 seconds and then about a
+  minute of refusals, and every Toolforge tool shares one outgoing address,
+  so other tools spend the same allowance. Requests over a connection that is
+  already open don't count. Node's default `fetch` closes an idle connection
+  after 4 seconds; this one stays open for a minute between requests. A
+  refused connection is not retried here: the caller pauses (in
+  citation-checker-script, `service/host-pool.js`).
 
 Per-host pacing/backoff is in-process state — fine for a single Toolforge
 webservice replica, but it doesn't coordinate across replicas if this is ever
@@ -733,7 +741,8 @@ toolforge build show                      # wait for success
 toolforge webservice buildservice start
 ```
 
-Runtime: Node 20+ via Toolforge's buildpack-based build service. `Procfile`
+Runtime: Node 22.19+ (undici 8 needs it; the live build ran Node 26 on
+2026-12-12) via Toolforge's buildpack-based build service. `Procfile`
 declares `web: node server.js`; the platform assigns `PORT`.
 
 ### When callers report a rash of 502s
