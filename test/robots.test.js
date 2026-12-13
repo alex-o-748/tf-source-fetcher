@@ -4,16 +4,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const robots = require('../src/robots');
+const outbound = require('../src/safeFetch');
 const metrics = require('../src/metrics');
 const { ROBOTS_CACHE_MAX, ROBOTS_CACHE_MAX_BYTES } = require('../src/config');
 
-// `fetch` is resolved from the global at call time, so stubbing it here is
-// enough to keep these tests off the network.
-const realFetch = globalThis.fetch;
+// robots.js resolves `safeFetch` on its module at call time, so stubbing it
+// here is enough to keep these tests off the network.
+const realFetch = outbound.safeFetch;
 
 function stubFetch(bodyFor) {
   let calls = 0;
-  globalThis.fetch = async (url) => {
+  outbound.safeFetch = async (url) => {
     calls += 1;
     const body = bodyFor(url);
     return {
@@ -30,7 +31,7 @@ test.beforeEach(() => {
 });
 
 test.after(() => {
-  globalThis.fetch = realFetch;
+  outbound.safeFetch = realFetch;
 });
 
 test('caches one robots.txt per origin and reuses it', async () => {
@@ -59,7 +60,7 @@ test('counts robots.txt bytes, which used to be invisible', async () => {
 });
 
 test('a failed robots.txt fetch is counted but contributes no bytes', async () => {
-  globalThis.fetch = async () => {
+  outbound.safeFetch = async () => {
     throw new Error('ECONNREFUSED');
   };
 

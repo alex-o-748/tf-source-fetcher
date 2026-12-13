@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/*.test.js",
-    "test:unit": "node --test test/extractHtml.test.js test/extractPdf.test.js test/parseDocument.test.js",
+    "test:unit": "node --test test/extractHtml.test.js test/extractPdf.test.js test/parseDocument.test.js test/safeFetch.test.js",
     "test:memory": "node --expose-gc scripts/load-memory.js 1000",
     "fixtures": "node scripts/capture-fixtures.js",
     "leak": "node --expose-gc scripts/leak-hunt.js"
@@ -35,6 +35,7 @@
     "ioredis": "^6.0.0",
     "jsdom": "^30.0.1",
     "robots-parser": "^3.0.1",
+    "undici": "^8.10.0",
     "unpdf": "^1.8.0"
   }
 }

@@ -109,6 +109,7 @@ a fact about the article:
 | Fetched fine, extracted nothing (login/cookie wall, JS-only render) | the upstream's real status (usually `200`) | uses the no-usable-content error above, not a generic failure |
 | Blocked by the target host's `robots.txt` | `403` | we never contacted the host |
 | Throttled by our own per-host rate limiter | `429` | we never contacted the host this time; try again shortly |
+| URL resolves only to a private or reserved address | `null` | `errorCode: "ERR_BLOCKED_ADDRESS"`; we refused to connect. See [Private addresses](#private-addresses-are-refused) |
 
 An unreachable-host response also carries **`errorCode`**: Node's code for
 why the connection failed, e.g. `ENOTFOUND` (no DNS record), `ECONNREFUSED`,
@@ -563,6 +564,27 @@ Per-host pacing/backoff is in-process state — fine for a single Toolforge
 webservice replica, but it doesn't coordinate across replicas if this is ever
 scaled beyond one.
 
+## Private addresses are refused
+
+This service fetches any URL anyone gives it and returns what it read, so
+without a guard it is a window onto Toolforge's internal network (the shared
+Redis, the Kubernetes API, the cloud metadata service at 169.254.169.254,
+other tools' internal ports). `src/safeFetch.js` refuses to connect to
+private, loopback, link-local, carrier-grade-NAT, multicast and other
+reserved IPv4 and IPv6 ranges, for the page fetch and the `robots.txt` fetch
+alike.
+
+The check runs in the connection layer, on the address the socket is about to
+connect to, rather than on the URL. That is what makes it hold against the
+usual workarounds: every redirect hop is checked, a hostname whose DNS changes
+between check and connect can't slip through, and numeric spellings like
+`http://2130706433/` are normalized to `127.0.0.1` before they get there. A
+hostname that resolves to both public and private addresses is connected only
+to the public ones.
+
+A refused URL is reported like an unreachable one, `status: null` and HTTP
+`502`, with `errorCode: "ERR_BLOCKED_ADDRESS"`, and cached like `ENOTFOUND`.
+
 ## Caching
 
 Responses are cached in Redis, keyed on the normalized target URL plus the
@@ -608,6 +630,7 @@ All via environment variables (Toolforge envvars, never committed files):
 | `REDIS_URL` | `redis://redis.svc.tools.eqiad1.wikimedia.cloud:6379` | Toolforge's shared Redis instance ([Help:Toolforge/Redis](https://wikitech.wikimedia.org/wiki/Help:Toolforge/Redis)). The old default, `tools-redis:6379`, is not on that page. `GET /metrics` reports `"cache"` so a cache-less service is visible |
 | `CACHE_KEY_PREFIX` | `source-fetcher:` | prefix on every cache key. **Set a random one in production**: the shared Redis has no access control, so a guessable prefix lets another tool plant text under a source URL's key. `toolforge envvars create CACHE_KEY_PREFIX "source-fetcher:$(openssl rand -hex 16):"` |
 | `DISABLE_CACHE` | unset | set to `1` to run without a cache |
+| `ALLOW_PRIVATE_ADDRESSES` | unset | set to `1` to let the service fetch private and internal addresses. **Tests and local development only — never on Toolforge.** See [Private addresses](#private-addresses-are-refused) |
 | `FETCH_TIMEOUT_MS` | `20000` | upstream fetch timeout (connect + body read) |
 | `MAX_HTML_BYTES` | `20971520` (20 MB) | HTML **download** size guard |
 | `MAX_PDF_BYTES` | `26214400` (25 MB) | PDF download size guard |

@@ -107,4 +107,11 @@ module.exports = {
   // Disable caching entirely (e.g. for local dev without Redis) by setting
   // DISABLE_CACHE=1.
   CACHE_DISABLED: process.env.DISABLE_CACHE === '1',
+
+  // Lets the service fetch private, loopback and other non-public addresses,
+  // which it otherwise refuses (see src/safeFetch.js). For the end-to-end
+  // tests and local development only, whose stand-in publisher is on
+  // 127.0.0.1. Never set this on Toolforge: it reopens the service as a proxy
+  // into Toolforge's internal network.
+  ALLOW_PRIVATE_ADDRESSES: process.env.ALLOW_PRIVATE_ADDRESSES === '1',
 };
