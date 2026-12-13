@@ -25,6 +25,12 @@ const dns = require('node:dns');
 const net = require('node:net');
 const { Agent, buildConnector, fetch: undiciFetch } = require('undici');
 const { ALLOW_PRIVATE_ADDRESSES } = require('./config');
+const {
+  KEEP_ALIVE_HOSTS,
+  KEEP_ALIVE_AGENT_OPTIONS,
+  keptAliveHost,
+  isStaleConnectionError,
+} = require('./keepAlive');
 
 const BLOCKED_ADDRESS_CODE = 'ERR_BLOCKED_ADDRESS';
 
@@ -115,10 +121,13 @@ function guardedLookup(isBlocked = isBlockedAddress, lookup = dns.lookup) {
 // net.connect skips `lookup` entirely when the host is already an IP literal,
 // so those are checked here, before connecting.
 //
-// `isBlocked` and `lookup` are injectable for tests only.
-function createGuardedAgent({ isBlocked = isBlockedAddress, lookup = dns.lookup } = {}) {
+// `isBlocked` and `lookup` are injectable for tests only. `agentOptions` are
+// passed to the Agent (the kept-alive one's pool size and idle timeouts);
+// the guarded `connect` always wins over one in them.
+function createGuardedAgent({ isBlocked = isBlockedAddress, lookup = dns.lookup, agentOptions = {} } = {}) {
   const connect = buildConnector({ lookup: guardedLookup(isBlocked, lookup) });
   return new Agent({
+    ...agentOptions,
     connect(options, callback) {
       const host = options.hostname?.startsWith('[') ? options.hostname.slice(1, -1) : options.hostname;
       if (net.isIP(host) && isBlocked(host)) {
@@ -133,19 +142,57 @@ function createGuardedAgent({ isBlocked = isBlockedAddress, lookup = dns.lookup 
 // ALLOW_PRIVATE_ADDRESSES exists for the end-to-end tests, whose stand-in
 // publisher runs on 127.0.0.1. It still goes through the same connector, so
 // those tests exercise the real code path with the check switched off.
-const defaultAgent = createGuardedAgent(
-  ALLOW_PRIVATE_ADDRESSES ? { isBlocked: () => false } : {}
-);
+const DEFAULT_GUARD = ALLOW_PRIVATE_ADDRESSES ? { isBlocked: () => false } : {};
 
-// Same contract as the global fetch. undici's own fetch rather than Node's
-// global one, so the Agent and the fetch that uses it come from the same
-// undici — Node's bundled copy is a different version.
-function safeFetch(url, init = {}) {
-  return undiciFetch(url, { dispatcher: defaultAgent, ...init });
+/**
+ * Returns a fetch with the same contract as the global one, through guarded
+ * Agents: one shared Agent for most hosts, and one per kept-alive host
+ * (src/keepAlive.js), which holds a single connection open between requests
+ * and retries once if the server closed it while idle. Both kinds refuse
+ * non-public addresses alike.
+ *
+ * `guard` is createGuardedAgent's isBlocked/lookup; both options are for
+ * tests. The returned fetch has close(), which closes every Agent it made.
+ */
+function createSafeFetch({ guard = DEFAULT_GUARD, keepAliveHosts = KEEP_ALIVE_HOSTS } = {}) {
+  const defaultAgent = createGuardedAgent(guard);
+  const keepAliveAgents = new Map(); // hostname -> Agent, made on first use
+
+  function agentFor(url) {
+    const host = keptAliveHost(url, keepAliveHosts);
+    if (!host) return defaultAgent;
+    let agent = keepAliveAgents.get(host);
+    if (!agent) {
+      agent = createGuardedAgent({ ...guard, agentOptions: KEEP_ALIVE_AGENT_OPTIONS });
+      keepAliveAgents.set(host, agent);
+    }
+    return agent;
+  }
+
+  // undici's own fetch rather than Node's global one, so the Agent and the
+  // fetch that uses it come from the same undici — Node's bundled copy is a
+  // different version.
+  async function safeFetch(url, init = {}) {
+    const dispatcher = agentFor(url);
+    const send = () => undiciFetch(url, { dispatcher, ...init });
+    if (dispatcher === defaultAgent) return send();
+    try {
+      return await send();
+    } catch (e) {
+      if (init.signal?.aborted || !isStaleConnectionError(e)) throw e;
+      return send();
+    }
+  }
+
+  safeFetch.close = () => Promise.all([defaultAgent, ...keepAliveAgents.values()].map((a) => a.close()));
+  return safeFetch;
 }
+
+const safeFetch = createSafeFetch();
 
 module.exports = {
   safeFetch,
+  createSafeFetch,
   isBlockedAddress,
   guardedLookup,
   createGuardedAgent,
