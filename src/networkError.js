@@ -38,6 +38,10 @@ function networkErrorCode(error) {
 // cached failure is a cache hit, and an uncached one is just refetched.
 const CACHEABLE_CODES = new Set([
   'ENOTFOUND',
+  // Ours, not the network's: the host resolves only to private or reserved
+  // addresses (src/safeFetch.js). Reproduces until its DNS changes, like
+  // ENOTFOUND.
+  'ERR_BLOCKED_ADDRESS',
   'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   'EPROTO',
 ]);

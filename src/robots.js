@@ -2,6 +2,9 @@
 
 const robotsParser = require('robots-parser');
 const metrics = require('./metrics');
+// Looked up on the module at call time, not destructured, so the tests can
+// stub it (test/robots.test.js).
+const outbound = require('./safeFetch');
 const {
   USER_AGENT,
   ROBOTS_TIMEOUT_MS,
@@ -29,7 +32,7 @@ async function fetchRobotsTxt(origin) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ROBOTS_TIMEOUT_MS);
   try {
-    const resp = await fetch(robotsUrl, {
+    const resp = await outbound.safeFetch(robotsUrl, {
       signal: controller.signal,
       headers: { 'User-Agent': USER_AGENT },
     });

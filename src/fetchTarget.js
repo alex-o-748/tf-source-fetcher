@@ -4,6 +4,7 @@ const { extractHtml } = require('./extractHtml');
 const { decodeHtml } = require('./charset');
 const { extractPdf, InvalidPageError } = require('./extractPdf');
 const { networkErrorCode } = require('./networkError');
+const { safeFetch, BLOCKED_ADDRESS_CODE } = require('./safeFetch');
 const {
   USER_AGENT,
   FETCH_TIMEOUT_MS,
@@ -89,7 +90,7 @@ async function fetchAndExtract(targetUrl, pageParam, { signal } = {}) {
 
   let response;
   try {
-    response = await fetch(targetUrl, {
+    response = await safeFetch(targetUrl, {
       signal: controller.signal,
       redirect: 'follow',
       headers: {
@@ -103,7 +104,16 @@ async function fetchAndExtract(targetUrl, pageParam, { signal } = {}) {
     if (e.name === 'AbortError') {
       return { networkError: true, error: 'Request to source timed out', errorCode: null };
     }
-    return { networkError: true, error: e.message || 'Network error', errorCode: networkErrorCode(e) };
+    const errorCode = networkErrorCode(e);
+    if (errorCode === BLOCKED_ADDRESS_CODE) {
+      // undici's own message is a bare "fetch failed"; say why.
+      return {
+        networkError: true,
+        error: 'Source URL points to a private or reserved network address',
+        errorCode,
+      };
+    }
+    return { networkError: true, error: e.message || 'Network error', errorCode };
   }
 
   const fetchedAt = new Date().toISOString();

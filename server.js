@@ -260,6 +260,12 @@ const server = http.createServer((req, res) => {
 
 async function main() {
   await cache.connect();
+  if (config.ALLOW_PRIVATE_ADDRESSES) {
+    console.warn(
+      '[server] ALLOW_PRIVATE_ADDRESSES=1: fetching private and internal addresses is ALLOWED. ' +
+        'For tests and local development only.'
+    );
+  }
   server.listen(config.PORT, () => {
     console.log(`source-fetcher listening on port ${config.PORT}`);
   });
